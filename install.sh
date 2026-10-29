@@ -38,7 +38,7 @@ docker compose up -d --build
 docker compose exec -T app python -m geoportal migrar
 
 # Rotinas: backup diário às 2h30 e retriagem da carteira toda segunda às 5h
-( crontab -l 2>/dev/null | grep -v "geoportal-bioma" ;
+( crontab -l 2>/dev/null | grep -v "geoportal-bioma" || true;
   echo "30 2 * * * cd ${PASTA} && bash scripts/backup.sh >> backups/backup.log 2>&1 # geoportal-bioma"
   echo "0 5 * * 1 cd ${PASTA} && docker compose exec -T app python -m geoportal retriar >> backups/retriagem.log 2>&1 # geoportal-bioma"
 ) | crontab -

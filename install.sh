@@ -13,7 +13,11 @@ fi
 
 if [ ! -f .env ]; then
   cp .env.example .env
-  read -rp "Endereço do geoportal (ex.: geo.solucoesagroambientais.com): " DOMINIO
+  DOMINIO=""
+  while [ -z "$DOMINIO" ]; do
+    read -rp "Endereço do geoportal (ex.: geoportalbioma.com.br): " DOMINIO
+    DOMINIO="$(echo "$DOMINIO" | tr -d '[:space:]')"
+  done
   sed -i "s|^DOMINIO=.*|DOMINIO=${DOMINIO}|" .env
   sed -i "s|^DB_SENHA=.*|DB_SENHA=$(openssl rand -hex 24)|" .env
   sed -i "s|^SEGREDO_JWT=.*|SEGREDO_JWT=$(openssl rand -hex 32)|" .env

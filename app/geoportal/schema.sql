@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS modulo_fiscal (
   ha          numeric NOT NULL
 );
 
+ALTER TABLE modulo_fiscal ADD COLUMN IF NOT EXISTS cod_ibge text;
+CREATE INDEX IF NOT EXISTS modulo_fiscal_cod_idx ON modulo_fiscal (cod_ibge);
+
 -- Registro de consultas (quem buscou o quê e quando)
 CREATE TABLE IF NOT EXISTS consultas (
   id        bigserial PRIMARY KEY,

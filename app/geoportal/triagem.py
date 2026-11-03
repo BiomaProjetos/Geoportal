@@ -119,18 +119,37 @@ def calcular(car: str) -> dict:
                                f"{_fmt(pos)} ha"))
             servicos.append("PRADA / recomposição")
 
-        # ---- embargos
+        # ---- embargos (descontando o que já tem desembargo registrado na SEMA)
+        desemb = [c for c in config.camadas_por_papel("desembargo") if existe(c)]
+        desemb_sql = " UNION ALL ".join(f"SELECT d.geom FROM {db.tabela_base(c['slug'])} d" for c in desemb)
         embargos, geom_emb_sql = [], []
         for c in config.camadas_por_papel("embargo"):
             if not existe(c):
                 continue
             o = _sobreposicao(con, car, c["slug"])
             geom_emb_sql.append(f"SELECT b.geom FROM {db.tabela_base(c['slug'])} b")
-            sobreps.append({"camada": c["nome"], "slug": c["slug"], "nivel": "critico" if o["n"] else "ok", **o})
-            if o["n"]:
-                embargos.append({"orgao": c.get("orgao", c["nome"]), **o})
-                flags.append(_flag("critico", "ban", f"Embargo {c.get('orgao', c['nome'])}",
-                                   f"{o['n']} polígono(s) sobre o imóvel", f"{_fmt(o['ha'])} ha"))
+            liberado = 0.0
+            if o["n"] and desemb_sql and c.get("orgao", "").startswith("SEMA"):
+                liberado = float(con.execute(f"""
+                    WITH e AS (SELECT ST_Union(ST_Intersection(b.geom, i.geom)) g FROM {db.tabela_base(c['slug'])} b
+                               JOIN imoveis i ON ST_Intersects(b.geom, i.geom) WHERE i.car=%(car)s),
+                         d AS (SELECT ST_Union(x.geom) g FROM ({desemb_sql}) x, imoveis i
+                               WHERE i.car=%(car)s AND ST_Intersects(x.geom, i.geom))
+                    SELECT {_ha('ST_Intersection(e.g, d.g)')} AS ha FROM e, d""", {"car": car}).fetchone()["ha"] or 0)
+            pontual = o["n"] and o["ha"] < 0.01
+            ativo = o["n"] and (pontual or o["ha"] - liberado > max(0.5, 0.05 * o["ha"]))
+            sobreps.append({"camada": c["nome"], "slug": c["slug"], "nivel": "critico" if ativo else ("atencao" if o["n"] else "ok"), **o})
+            if ativo:
+                embargos.append({"orgao": c.get("orgao", c["nome"]), "desembargado_ha": liberado, **o})
+                det = f"{o['n']} {'ponto(s)' if pontual else 'polígono(s)'} sobre o imóvel"
+                if liberado > 0.01:
+                    det += f" · {_fmt(liberado)} ha já com desembargo"
+                flags.append(_flag("critico", "ban", f"Embargo {c.get('orgao', c['nome'])}", det,
+                                   "ponto" if pontual else f"{_fmt(o['ha'] - liberado)} ha"))
+            elif o["n"]:
+                flags.append(_flag("atencao", "ban", f"Embargo {c.get('orgao', c['nome'])} com desembargo",
+                                   "A área embargada está coberta por desembargo registrado na SEMA. Conferir o termo",
+                                   f"{_fmt(o['ha'])} ha"))
         if embargos:
             servicos.append("Desembargo")
 
@@ -173,31 +192,66 @@ def calcular(car: str) -> dict:
                 flags.append(_flag("ok", "layers", "Área consolidada dentro da base da SEMA",
                                    "A base de uso consolidado cobre a área declarada", f"{_fmt(base_ha or 0)} ha"))
 
-        # ---- fitofisionomia e percentual de RL
-        fito, pct, pct_texto = None, None, None
+        # ---- fitofisionomia e percentual de RL (ponderado pela área de cada tipologia dentro do imóvel)
+        fito, pct, pct_texto, tipologias = None, None, None, []
         for c in config.camadas_por_papel("fitofisionomia"):
             if not existe(c):
                 continue
             campo = c.get("campo_fito", "FITOECOLOG")
-            r = con.execute(f"""SELECT {_attr(campo)} AS fito, {_ha('ST_Union(ST_Intersection(b.geom, i.geom))')} AS ha
-                                FROM {db.tabela_base(c['slug'])} b JOIN imoveis i ON ST_Intersects(b.geom, i.geom)
-                                WHERE i.car=%s GROUP BY 1 ORDER BY 2 DESC LIMIT 1""", (car,)).fetchone()
-            if r and r["fito"]:
-                fito = r["fito"]
-                for regra in cfg.get("percentual_rl", []):
-                    if any(p in normalizar(fito) for p in regra["contem"]):
-                        pct, pct_texto = regra["pct"] / 100, regra["texto"]
-                        break
+            rows = con.execute(f"""SELECT {_attr(campo)} AS fito, {_ha('ST_Union(ST_Intersection(b.geom, i.geom))')} AS ha
+                                   FROM {db.tabela_base(c['slug'])} b JOIN imoveis i ON ST_Intersects(b.geom, i.geom)
+                                   WHERE i.car=%s GROUP BY 1 ORDER BY 2 DESC""", (car,)).fetchall()
+            for r in rows:
+                if not r["fito"] or r["ha"] < 0.01:
+                    continue
+                regra = next((g for g in cfg.get("percentual_rl", []) if any(p in normalizar(r["fito"]) for p in g["contem"])), None)
+                if regra:
+                    tipologias.append({"fito": r["fito"], "ha": float(r["ha"]), "pct": regra["pct"] / 100})
+            if tipologias:
+                break
+        if tipologias:
+            coberta = sum(t["ha"] for t in tipologias)
+            fito = " + ".join(f"{t['fito'].title()} ({_fmt(t['ha'] / coberta * 100, 0)}%)" for t in tipologias) \
+                if len(tipologias) > 1 else tipologias[0]["fito"].title()
+            pct = sum(t["ha"] * t["pct"] for t in tipologias) / coberta
+            pcts = sorted({round(t["pct"] * 100) for t in tipologias})
+            pct_texto = (f"{_fmt(pct * 100, 1)}% — média ponderada de {' e '.join(f'{p}%' for p in pcts)} (Amazônia Legal)"
+                         if len(pcts) > 1 else f"{pcts[0]}% — {'floresta' if pcts[0] == 80 else 'cerrado' if pcts[0] == 35 else 'campos gerais'} na Amazônia Legal")
         if im["pct_rl"] is not None:
             pct = float(im["pct_rl"]) / 100
             pct_texto = f"{float(im['pct_rl']):g}% — definido pelo analista"
 
+        # ---- módulos fiscais: 1º o valor do próprio CAR na base da SEMA; 2º a tabela por município
+        mf, mf_ha, mf_fonte = None, None, None
+        for c in [x for x in config.catalogo()["camadas"] if x.get("campo_mf")]:
+            if mf is not None or not existe(c):
+                continue
+            r = con.execute(f"""SELECT {_attr(c['campo_mf'])} AS mf, {_attr(c.get('campo_municipio', 'MUNICIPIO'))} AS mun
+                                FROM {db.tabela_base(c['slug'])} b JOIN imoveis i ON b.geom && i.geom
+                                WHERE regexp_replace(upper({_attr(c['campo_codigo'])}), '\\s', '', 'g') = %s
+                                LIMIT 1""", (car,)).fetchone()
+            if r and r["mf"]:
+                try:
+                    mf = float(str(r["mf"]).replace(",", "."))
+                    mf_fonte = f"{c['nome']} (SEMA)"
+                except ValueError:
+                    pass
+            if r and r["mun"] and not im["municipio"]:
+                im["municipio"] = r["mun"]
+        if mf is None and im["municipio"]:
+            chave = str(im["municipio"]).strip()
+            cod = chave.split(".")[0] if chave.replace(".", "").isdigit() else None
+            t = con.execute("SELECT ha::float AS ha FROM modulo_fiscal WHERE cod_ibge=%s OR municipio=%s LIMIT 1",
+                            (cod, normalizar(chave))).fetchone()
+            if t and t["ha"]:
+                mf_ha, mf, mf_fonte = t["ha"], A / t["ha"], "tabela de módulo fiscal por município"
+        elif mf:
+            mf_ha = A / mf if mf else None
+
         # ---- Reserva Legal
-        mf_ha = con.execute("SELECT ha::float FROM modulo_fiscal WHERE municipio=%s",
-                            (normalizar(im["municipio"] or ""),)).fetchone()
-        mf = A / mf_ha["ha"] if mf_ha and mf_ha["ha"] else None
-        rl = {"area_ha": A, "fitofisionomia": fito, "pct": pct, "pct_texto": pct_texto, "avn_ha": avn, "app_ha": app,
-              "modulos_fiscais": mf, "mf_ha": mf_ha["ha"] if mf_ha else None, "desmate_pos_ha": pos}
+        rl = {"area_ha": A, "fitofisionomia": fito, "tipologias": tipologias, "pct": pct, "pct_texto": pct_texto,
+              "avn_ha": avn, "app_ha": app, "modulos_fiscais": mf, "mf_ha": mf_ha, "mf_fonte": mf_fonte,
+              "desmate_pos_ha": pos}
         if pct is not None and avn is not None:
             rl["exigida_ha"] = pct * A
             rl["saldo_ha"] = avn - pct * A
@@ -308,7 +362,7 @@ def calcular(car: str) -> dict:
                                f"{len(custeio)} gleba(s) sem conflito com desmate ou embargo", _total(custeio)))
 
         # ---- áreas protegidas e camadas informativas
-        for c in config.camadas_por_papel("protegida") + config.camadas_por_papel("info"):
+        for c in config.camadas_por_papel("protegida") + config.camadas_por_papel("info") + config.camadas_por_papel("desembargo"):
             if not existe(c):
                 continue
             o = _sobreposicao(con, car, c["slug"])

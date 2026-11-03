@@ -1,6 +1,6 @@
 /* Service worker mínimo: guarda só a casca do app (nunca os dados da API) para abrir rápido e permitir instalar. */
 const CACHE = "geoportal-v1";
-const CASCA = ["/", "/index.html", "/login.html", "/app.css", "/app.js", "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css", "/icone.svg"];
+const CASCA = ["/", "/index.html", "/login.html", "/app.css", "/app.js", "/icone.svg"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CASCA)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {

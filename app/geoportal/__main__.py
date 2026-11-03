@@ -33,7 +33,13 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     if args.cmd == "migrar":
-        db.migrar(); print("Banco pronto.")
+        db.migrar()
+        with db.conexao() as con:
+            vazio = con.execute("SELECT count(*) AS n FROM modulo_fiscal").fetchone()["n"] == 0
+        if vazio:
+            n = importar.importar_modulo_fiscal(config.AQUI / "modulo_fiscal_mt.csv")
+            print(f"Tabela de módulos fiscais de MT carregada ({n} municípios).")
+        print("Banco pronto.")
     elif args.cmd == "criar-usuario":
         senha = args.senha or getpass.getpass("Senha (mín. 10 caracteres): ")
         auth.criar_usuario(args.email, args.nome, senha, "admin" if args.admin else "analista")

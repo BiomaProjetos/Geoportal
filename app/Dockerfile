@@ -4,6 +4,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY geoportal ./geoportal
+RUN python -m geoportal.gerar_icones
 RUN useradd -r -u 1000 geoportal && mkdir -p /dados && chown geoportal /dados
 USER geoportal
 EXPOSE 8000

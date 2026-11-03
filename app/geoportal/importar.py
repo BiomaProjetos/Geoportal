@@ -13,9 +13,11 @@ import unicodedata
 import zipfile
 from datetime import date, datetime
 
+import numpy
 import pyogrio
 import pyogrio.raw
-from pyproj import CRS
+import shapely
+from pyproj import CRS, Transformer
 
 from . import config, db
 
@@ -57,16 +59,23 @@ def caminhos_vetoriais(caminho: pathlib.Path) -> list[str]:
     return [str(caminho)]
 
 
-def _srid(meta: dict, srid_padrao: int | None) -> int:
+def _srid(meta: dict, srid_padrao: int | None):
+    """Devolve (srid, transformador). Sem código EPSG reconhecido (ex.: Lambert da SEMA, .prj 'SIRGAS 2000'
+    sem autoridade), devolve 4674 e um transformador pyproj que leva as coordenadas para SIRGAS 2000."""
     crs = meta.get("crs")
-    if crs:
-        epsg = CRS.from_user_input(crs).to_epsg(min_confidence=20)
-        if epsg:
-            return epsg
     if srid_padrao:
-        return srid_padrao
-    raise ValueError("Não consegui identificar o sistema de coordenadas do arquivo. "
-                     "Informe com --srid (ex.: 4674 para SIRGAS 2000).")
+        return srid_padrao, None
+    if crs:
+        c = CRS.from_user_input(crs)
+        epsg = c.to_epsg(min_confidence=20)
+        if epsg:
+            return epsg, None
+        sirgas = CRS.from_epsg(4674)
+        if c.is_geographic and c.ellipsoid and c.ellipsoid.name in ("GRS 1980", "GRS80") and "SIRGAS" in c.name.upper():
+            return 4674, None
+        return 4674, Transformer.from_crs(c, sirgas, always_xy=True)
+    raise ValueError("O arquivo não tem .prj, então não sei o sistema de coordenadas. "
+                     "Informe com --srid (ex.: 4674 para SIRGAS 2000, 31981 para UTM 21S).")
 
 
 def ler_em_lotes(caminho: str, encoding: str | None = None, srid_padrao: int | None = None):
@@ -80,7 +89,13 @@ def ler_em_lotes(caminho: str, encoding: str | None = None, srid_padrao: int | N
         n = len(geoms)
         if n == 0:
             break
-        srid = _srid(meta, srid_padrao)
+        srid, transf = _srid(meta, srid_padrao)
+        if transf is not None:
+            def _proj(xy, t=transf):
+                x, y = t.transform(xy[:, 0], xy[:, 1])
+                return numpy.column_stack([x, y])
+            geoms = [None if g is None else shapely.to_wkb(shapely.transform(shapely.from_wkb(g), _proj))
+                     for g in geoms]
         campos = list(meta["fields"])
         cols = [arr.tolist() if hasattr(arr, "tolist") else list(arr) for arr in dados]
         linhas = []
@@ -230,15 +245,21 @@ def importar_car(arquivo: str | pathlib.Path, car: str | None = None, dados: dic
 
 # ---------------------------------------------------------------- módulos fiscais
 def importar_modulo_fiscal(arquivo_csv: str | pathlib.Path) -> int:
-    """CSV com colunas municipio;ha (separador ; ou ,)."""
+    """CSV com colunas cod_ibge;municipio;ha (separador ; ou ,). cod_ibge ou municipio podem faltar, não os dois."""
     texto = pathlib.Path(arquivo_csv).read_text(encoding="utf-8-sig")
     sep = ";" if texto.count(";") >= texto.count(",") else ","
-    linhas = list(csv.DictReader(io.StringIO(texto), delimiter=sep))
+    linhas = [{(k or "").strip().lower(): (v or "").strip() for k, v in l.items()}
+              for l in csv.DictReader(io.StringIO(texto), delimiter=sep)]
+    n = 0
     with db.conexao() as con, con.transaction():
         for l in linhas:
-            mun = normalizar(l.get("municipio") or l.get("MUNICIPIO") or "")
-            ha = str(l.get("ha") or l.get("HA") or "").replace(",", ".")
-            if mun and ha:
-                con.execute("""INSERT INTO modulo_fiscal VALUES (%s,%s)
-                               ON CONFLICT (municipio) DO UPDATE SET ha=EXCLUDED.ha""", (mun, float(ha)))
-    return len(linhas)
+            cod = l.get("cod_ibge", "").split(".")[0] or None
+            mun = normalizar(l.get("municipio", "")) or cod
+            ha = l.get("ha", "").replace(",", ".")
+            if not (mun and ha):
+                continue
+            con.execute("""INSERT INTO modulo_fiscal(municipio, ha, cod_ibge) VALUES (%s,%s,%s)
+                           ON CONFLICT (municipio) DO UPDATE SET ha=EXCLUDED.ha, cod_ibge=EXCLUDED.cod_ibge""",
+                        (mun, float(ha), cod))
+            n += 1
+    return n

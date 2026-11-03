@@ -54,6 +54,10 @@ Abra `https://geo.solucoesagroambientais.com` e entre. Os demais usuários você
 
 ## 3. Importar as bases de referência
 
+**Atalho para as bases da Bioma:** no Windows, dê dois cliques em `scripts/EMPACOTAR_BASES.bat` (ele roda o `empacotar-bases.ps1`).
+Ele pega as versões atuais das pastas `BASES GERAL` e `BasesSEMA-MT` e gera em `BASES GERAL\GEOPORTAL_BASES` um zip
+por camada, já com o nome certo. Copie esses zips para `/opt/geoportal/dados/bases/` e siga abaixo.
+
 Copie os arquivos para `/opt/geoportal/dados/bases/` (WinSCP) com o **nome do arquivo começando pelo slug** da camada.
 Pode ser `.zip` com shapefile, `.shp` (com `.dbf`, `.shx`, `.prj`, `.cpg` ao lado), `.gpkg` ou `.geojson`.
 Vários arquivos com o mesmo slug entram juntos na mesma camada (ex.: `prodes_amazonia.zip` e `prodes_cerrado.zip`).
@@ -144,6 +148,7 @@ cd app
 pip install -r requirements.txt pytest httpx
 python tests/gerar_exemplo.py /tmp/exemplo              # dados fictícios
 export DATABASE_URL=postgresql://geoportal:SENHA@localhost:5432/geoportal SEGREDO_JWT=$(openssl rand -hex 32) COOKIE_SEGURO=0
+python -m geoportal.gerar_icones
 python -m geoportal migrar
 python -m geoportal importar-pasta /tmp/exemplo/bases
 for f in /tmp/exemplo/cars/*.zip; do python -m geoportal importar-car $f; done

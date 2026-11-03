@@ -13,6 +13,8 @@
 #   outro_car        sobreposição com outro CAR
 #   custeio          glebas do Sicor (crédito rural)
 #   protegida        TI, UC, assentamento etc. (nivel: critico ou atencao)
+#   desembargo       áreas desembargadas: descontadas dos embargos da SEMA
+#   cadastro         só consulta de dados do CAR (módulos fiscais, município)
 #   info             só aparece no mapa e na lista de sobreposições
 #
 # Os nomes de campo (campo_ano, campo_fito, campo_codigo...) variam de base para base.
@@ -38,6 +40,9 @@ imovel_tipos:
   - tipo: ATP
     nome: Perímetro do CAR
     nomes_arquivo: ["ATP", "AREA_IMOVEL", "PERIMETRO", "REQUERIMENTO"]
+  - tipo: APPD
+    nome: APP degradada (APPD)
+    nomes_arquivo: ["APPD", "APP_DEGRAD"]
   - tipo: APP
     nome: APP
     nomes_arquivo: ["APP"]
@@ -85,6 +90,29 @@ camadas:
     orgao: SEMA-MT (SIGA)
     cor: "#e8184a"
     tracejado: "7 5"
+  - slug: embargo_siga_ponto
+    nome: Área embargada SIGA (pontos)
+    grupo: Embargos e alertas
+    fonte: SEMA-MT (Geoportal)
+    papel: embargo
+    orgao: SEMA-MT (SIGA)
+    cor: "#e8184a"
+  - slug: desembargo_sema
+    nome: Áreas desembargadas SEMA
+    grupo: Embargos e alertas
+    fonte: SEMA-MT (Geoportal)
+    papel: desembargo
+    cor: "#2ecc71"
+    tracejado: "3 3"
+    visivel: false
+  - slug: desembargo_siga
+    nome: Áreas desembargadas SIGA
+    grupo: Embargos e alertas
+    fonte: SEMA-MT (Geoportal)
+    papel: desembargo
+    cor: "#27ae60"
+    tracejado: "3 3"
+    visivel: false
   - slug: embargo_ibama
     nome: Embargos IBAMA
     grupo: Embargos e alertas
@@ -147,7 +175,7 @@ camadas:
     grupo: Base de referência
     fonte: SEMA-MT / IBGE
     papel: fitofisionomia
-    campo_fito: FITOECOLOG
+    campo_fito: FITOECOLOG       # na base da SEMA os valores são FLORESTA ou CERRADO
     cor: "#7bc47f"
     min_zoom: 9
     visivel: false
@@ -248,9 +276,23 @@ camadas:
     fonte: SEMA-MT (Simcar)
     papel: outro_car
     campo_codigo: NUMEROESTADUAL
+    campo_mf: MODULOS_FISCAIS     # nº de módulos fiscais que a SEMA registra para o CAR (shapefile corta em MODULOS_FI)
+    campo_municipio: MUNICIPIO_ID # código IBGE (shapefile corta em MUNICIPIO_)
     cor: "#ffffff"
     tracejado: "5 5"
     min_zoom: 12
+  - slug: car_validado
+    nome: CAR validado (SEMA)
+    grupo: CAR
+    fonte: SEMA-MT (Simcar)
+    papel: cadastro            # não entra na sobreposição; serve para ler módulos fiscais e município do CAR
+    campo_codigo: NUMEROESTADUAL
+    campo_mf: MODULOS_FISCAIS
+    campo_municipio: MUNICIPIO_ID
+    cor: "#b2f2bb"
+    tracejado: "5 5"
+    min_zoom: 12
+    visivel: false
   - slug: sicar_federal
     nome: SICAR federal
     grupo: CAR

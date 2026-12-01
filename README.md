@@ -58,6 +58,12 @@ Abra `https://geo.solucoesagroambientais.com` e entre. Os demais usuários você
 Ele pega as versões atuais das pastas `BASES GERAL` e `BasesSEMA-MT` e gera em `BASES GERAL\GEOPORTAL_BASES` um zip
 por camada, já com o nome certo. Copie esses zips para `/opt/geoportal/dados/bases/` e siga abaixo.
 
+**Atualizar as bases da SEMA-MT antes de empacotar:** dê dois cliques em `scripts/ATUALIZAR_BASES_SEMA.bat`.
+Ele roda o `atualizar-bases-sema.ps1` (ogr2ogr do QGIS + authkey lida do `atualizar_bases.py` local), que baixa do GeoServer da SEMA
+os embargos/desembargos/autos SEMA-SIGA (substitui em `EMBARGO_ATUALIZADO`, guardando a versão anterior em `EMBARGO\ANTERIOR_<data>`),
+o uso consolidado, as autorizações de desmate, o `MVW_REQUERIMENTO_ATP` e o `CAR_ATP` (validado) em pastas novas `(<dd_mm_aa>)`,
+e em seguida empacota. O empacotador pega sempre a pasta datada mais nova dessas bases. Registro em `BasesSEMA-MT\LOGS_ATUALIZACAO\sema_*.log`.
+
 Copie os arquivos para `/opt/geoportal/dados/bases/` (WinSCP) com o **nome do arquivo começando pelo slug** da camada.
 Pode ser `.zip` com shapefile, `.shp` (com `.dbf`, `.shx`, `.prj`, `.cpg` ao lado), `.gpkg` ou `.geojson`.
 Vários arquivos com o mesmo slug entram juntos na mesma camada (ex.: `prodes_amazonia.zip` e `prodes_cerrado.zip`).

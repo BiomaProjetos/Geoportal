@@ -7,7 +7,8 @@
 #   3. Copie todos os zips dessa pasta para  /opt/geoportal/dados/bases/  na VPS (WinSCP)
 #      e rode na VPS:  cd /opt/geoportal && bash scripts/importar-bases.sh
 #
-# Para trocar a versão de uma base, mude o caminho na tabela abaixo.
+# Uso consolidado, autorizações de desmate e CAR (estadual e validado) são pegos da pasta datada mais nova
+# (as que o atualizar-bases-sema.ps1 cria). Para as demais, mude o caminho na tabela abaixo.
 
 $ErrorActionPreference = "Stop"
 $GERAL = "C:\Users\Gian Lima\Desktop\BIOMA ENGENHARIA\BASES GERAL"
@@ -15,6 +16,17 @@ $SEMA  = "C:\Users\Gian Lima\Documents\BasesSEMA-MT"
 $EMB   = "$SEMA\EMBARGO\EMBARGO_ATUALIZADO"
 $SAIDA = "$GERAL\GEOPORTAL_BASES"
 $LOG   = "$GERAL\empacotar-bases.log"
+
+# Pega a versão mais nova (pasta criada por último) de uma base que fica em pastas datadas.
+function Mais-Recente($raiz, $padrao, $arquivo) {
+  $pastas = Get-ChildItem -Path (Join-Path $raiz $padrao) -Directory -ErrorAction SilentlyContinue |
+            Sort-Object CreationTime -Descending
+  foreach ($p in $pastas) {
+    $f = Get-ChildItem -LiteralPath $p.FullName -Recurse -File -Filter $arquivo -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($f) { return $f.FullName }
+  }
+  return (Join-Path $raiz "$padrao\$arquivo")
+}
 
 # slug do geoportal  =>  shapefile (.shp) ou zip pronto
 $bases = [ordered]@{
@@ -26,18 +38,21 @@ $bases = [ordered]@{
   "embargo_ibama"       = "$EMB\adm_embargos_ibama_a.shp"
   "embargo_icmbio"      = "$EMB\embargos_icmbio.shp"
   "auto_infracao_sema"  = "$EMB\AUTOS_DE_INFRACAO_SIGA_POLIGONO.shp"
-  "uso_consolidado"     = "$SEMA\USO_CONSOLIDADO_08_09_26\USO_CONSOLIDADO (1)\USO_CONSOLIDADO.shp"
+  "uso_consolidado"     = (Mais-Recente "$SEMA" "USO_CONSOLIDADO_*" "USO_CONSOLIDADO.shp")
   "radam"               = "$GERAL\VEGETACAO_RADAMBRASIL\VEGETACAO_RADAMBRASIL.shp"
   "arl_lau"             = "$GERAL\BASES\BASE_ARL_LAU_SEMA.shp"
-  "autorizacao_desmate" = "$GERAL\AUTORIZACAO_DESMATE_SEMA (21_09_26)\AUTORIZACAO_DESMATE_SEMA.shp"
+  "autorizacao_desmate" = (Mais-Recente "$GERAL" "AUTORIZACAO_DESMATE_SEMA (*)" "AUTORIZACAO_DESMATE_SEMA.shp")
   "unidade_conservacao" = "$GERAL\BASES\BASE_UC_SEMA.shp"
   "uc_amortecimento"    = "$GERAL\BASES\BASE_UC_AMORTECIMENTO_SEMA.shp"
   "assentamento"        = "$GERAL\BASES\BASE_ASSENTAMENTO_INCRA.shp"
   "quilombola"          = "$GERAL\BASES\BASE_QUILOMBOLA_ITERMAT.shp"
   "sigef"               = "$GERAL\Sigef Privado_MT (nov_2025)\Sigef Privado_MT.shp"
   "snci"                = "$GERAL\Imóvel certificado SNCI Privado_MT\Imóvel certificado SNCI Privado_MT.shp"
-  "car_estadual"        = "$GERAL\MVW_REQUERIMENTO_ATP (17_08_26).zip"
-  "car_validado"        = "$GERAL\CAR_VALIDADO(17_08_26).zip"
+  "car_estadual"        = (Mais-Recente "$GERAL" "MVW_REQUERIMENTO_ATP (*)" "MVW_REQUERIMENTO_ATP.shp")
+  "car_validado"        = (Mais-Recente "$GERAL" "CAR_VALIDADO(*)" "CAR_ATP.shp")
+  "simcar_avn"          = "$SEMA\CAR_DIGITAL\SIMCAR_D_AVN.shp"
+  "simcar_ac"           = "$SEMA\CAR_DIGITAL\SIMCAR_D_AREA_CONSOLIDADA.shp"
+  "simcar_auas"         = "$SEMA\CAR_DIGITAL\SIMCAR_D_AUAS.shp"
 }
 
 try {
@@ -101,5 +116,5 @@ catch {
 }
 finally {
   try { Stop-Transcript | Out-Null } catch {}
-  Read-Host "Pressione Enter para fechar"
+  if (-not $env:SEM_PAUSA) { Read-Host "Pressione Enter para fechar" }
 }
